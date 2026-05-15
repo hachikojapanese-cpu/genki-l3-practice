@@ -1,0 +1,738 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>Genki Practice FINAL</title>
+<style>
+body{
+  font-family: Arial, sans-serif;
+  text-align:center;
+  margin-top:40px;
+  background:#f7f8fb;
+}
+.card{
+  max-width:900px;
+  margin:0 auto;
+  background:white;
+  border-radius:18px;
+  box-shadow:0 4px 18px rgba(0,0,0,0.08);
+  padding:28px 20px 30px;
+}
+#english{
+  font-size:26px;
+  margin:24px auto 16px;
+  max-width:800px;
+  line-height:1.5;
+}
+#japanese{
+  font-size:28px;
+  color:#1f4ea3;
+  min-height:42px;
+  margin-top:20px;
+}
+input, button, select{
+  margin:8px;
+  padding:10px 14px;
+  font-size:16px;
+  border-radius:10px;
+  border:1px solid #ccc;
+}
+button{
+  cursor:pointer;
+  background:white;
+}
+button:disabled{
+  opacity:0.5;
+  cursor:not-allowed;
+}
+#answer{
+  width:340px;
+  max-width:90%;
+}
+#result{
+  font-size:20px;
+  margin-top:16px;
+  min-height:28px;
+}
+#scoreBox{
+  margin:15px auto;
+  padding:12px;
+  background:#f1f4ff;
+  border-radius:12px;
+  max-width:620px;
+  font-size:16px;
+}
+.correct{color:green;}
+.almost{color:orange;}
+.incorrect{color:red;}
+.note{
+  color:#666;
+  font-size:14px;
+  margin-top:8px;
+}
+</style>
+</head>
+<body>
+
+<div class="card">
+  <h2>Genki Practice</h2>
+
+  <div>
+    <select id="mode" onchange="handleModeChange()">
+      <option value="read" selected>Read</option>
+      <option value="type">Type</option>
+    </select>
+
+    <select id="difficulty" onchange="gen()">
+      <option value="easy">Easy</option>
+      <option value="normal">Normal</option>
+      <option value="hard">Hard</option>
+    </select>
+  </div>
+
+  <div id="scoreBox">
+    Score: <span id="score">0</span> |
+    Attempts: <span id="attempts">0</span> |
+    Accuracy: <span id="accuracy">0%</span> |
+    Streak: <span id="streak">0</span>
+    <br>
+    <button type="button" onclick="resetScore()">Reset Score</button>
+  </div>
+
+  <div id="english"></div>
+
+  <input id="answer" placeholder="Type Japanese here">
+  <br>
+
+  <button id="checkButton" type="button" onclick="check()">Check</button>
+  <button type="button" onclick="showAnswer()">Answer</button>
+  <button type="button" onclick="gen()">Next</button>
+
+  <div id="result"></div>
+  <div id="japanese"></div>
+  <div class="note">Read mode: press Answer to reveal the Japanese sentence. Type mode: type your answer and check your score.</div>
+</div>
+
+<script>
+let correctJP = "";
+let hiddenJP = "";
+let alreadyChecked = false;
+
+let score = 0;
+let attempts = 0;
+let streak = 0;
+
+let currentMeta = {
+  frequencyJP: null
+};
+
+function random(arr){
+  return arr[Math.floor(Math.random() * arr.length)];
+}
+
+const subjects = [
+  {jp:"わたしは", en:"I", third:false},
+  {jp:"ともだちは", en:"The friend", third:true},
+  {jp:"せんせいは", en:"The teacher", third:true},
+  {jp:"がくせいは", en:"The student", third:true}
+];
+
+const places = {
+  schoolCafe: [
+    {jp:"がっこう", en:"school"},
+    {jp:"カフェ", en:"a cafe"}
+  ],
+  homeOnly: [
+    {jp:"うち", en:"home"},
+    {jp:"いえ", en:"a house"}
+  ],
+  all: [
+    {jp:"がっこう", en:"school"},
+    {jp:"うち", en:"home"},
+    {jp:"カフェ", en:"a cafe"},
+    {jp:"いえ", en:"a house"}
+  ]
+};
+
+const timeNoNi = {
+  "きょう":"today",
+  "あした":"tomorrow",
+  "こんばん":"tonight",
+  "しゅうまつ":"on the weekend",
+  "まいにち":"every day"
+};
+
+const timeClock = ["７じ","８じ","９じ","１０じ"];
+
+const timeDay = {
+  "どようび":"Saturday",
+  "にちようび":"Sunday"
+};
+
+const frequencies = [
+  {jp:"ときどき", en:"sometimes", negative:false},
+  {jp:"よく", en:"often", negative:false},
+  {jp:"あまり", en:"often", negative:true},
+  {jp:"ぜんぜん", en:"at all", negative:true}
+];
+
+const negativeMap = {
+  "たべます":"たべません",
+  "のみます":"のみません",
+  "みます":"みません",
+  "よみます":"よみません",
+  "ききます":"ききません",
+  "はなします":"はなしません",
+  "べんきょうします":"べんきょうしません",
+  "します":"しません",
+  "いきます":"いきません",
+  "きます":"きません",
+  "かえります":"かえりません",
+  "ねます":"ねません",
+  "おきます":"おきません"
+};
+
+const actionVerbs = [
+  {
+    jp:"たべます",
+    base:"eat",
+    objects:[
+      {jp:"ハンバーガー", en:"a hamburger"},
+      {jp:"アイスクリーム", en:"ice cream"},
+      {jp:"ばんごはん", en:"dinner", noSchool:true}
+    ]
+  },
+  {
+    jp:"のみます",
+    base:"drink",
+    objects:[
+      {jp:"みず", en:"water"},
+      {jp:"コーヒー", en:"coffee"},
+      {jp:"おちゃ", en:"tea"}
+    ]
+  },
+  {
+    jp:"みます",
+    base:"watch",
+    objects:[
+      {jp:"えいが", en:"a movie"},
+      {jp:"テレビ", en:"TV"}
+    ]
+  },
+  {
+    jp:"よみます",
+    base:"read",
+    objects:[
+      {jp:"ほん", en:"a book"},
+      {jp:"ざっし", en:"a magazine"}
+    ]
+  },
+  {
+    jp:"ききます",
+    base:"listen",
+    listen:true,
+    objects:[
+      {jp:"おんがく", en:"music"}
+    ]
+  },
+  {
+    jp:"べんきょうします",
+    base:"study",
+    objects:[
+      {jp:"にほんご", en:"Japanese"},
+      {jp:"えいご", en:"English"}
+    ]
+  },
+  {
+    jp:"はなします",
+    base:"speak",
+    objects:[
+      {jp:"にほんご", en:"Japanese"},
+      {jp:"えいご", en:"English"}
+    ]
+  },
+  {
+    jp:"します",
+    special:true,
+    objects:[
+      {jp:"スポーツ", en:"play sports", schoolOnly:true},
+      {jp:"テニス", en:"play tennis", schoolOnly:true},
+      {jp:"デート", en:"have a date", noSchool:true}
+    ]
+  }
+];
+
+const movementVerbs = [
+  {jp:"いきます", base:"go", allowed:"schoolCafe"},
+  {jp:"きます", base:"come", allowed:"schoolCafe"},
+  {jp:"かえります", base:"return", allowed:"homeOnly"}
+];
+
+const sleepingVerbs = [
+  {jp:"ねます", base:"sleep"},
+  {jp:"おきます", base:"wake up"}
+];
+
+function conjugate(base, third){
+  if(!third) return base;
+  if(base === "have") return "has";
+  if(base === "do") return "does";
+  if(base === "go") return "goes";
+  if(base === "study") return "studies";
+  if(base === "watch") return "watches";
+  if(base === "wake up") return "wakes up";
+
+  if(base.endsWith("y") && !"aeiou".includes(base.charAt(base.length - 2))){
+    return base.slice(0, -1) + "ies";
+  }
+  if(base.endsWith("s") || base.endsWith("sh") || base.endsWith("ch") || base.endsWith("x") || base.endsWith("o")){
+    return base + "es";
+  }
+  return base + "s";
+}
+
+function capitalizeFirst(str){
+  return str.charAt(0).toUpperCase() + str.slice(1);
+}
+
+function normalizeNumbers(str){
+  return str.replace(/[０-９]/g, function(ch){
+    return String.fromCharCode(ch.charCodeAt(0) - 0xFEE0);
+  });
+}
+
+function normalize(str){
+  return normalizeNumbers(str)
+    .replace(/\s/g, "")
+    .replace(/[。．\.]/g, "")
+    .replace(/しゅうまつに/g, "しゅうまつ")
+    .trim();
+}
+
+function chooseActionPlace(obj){
+  if(obj.schoolOnly){
+    return {jp:"がっこう", en:"school"};
+  }
+  if(obj.noSchool){
+    return random(places.all.filter(p => p.jp !== "がっこう"));
+  }
+  return random(places.all);
+}
+
+function movementPlaceEnglish(base, place){
+  if(place.en === "home"){
+    if(base === "go") return "go home";
+    if(base === "come") return "come home";
+    if(base === "return") return "return home";
+  }
+  return null;
+}
+
+function buildActionEnglish(subject, verb, obj, isFuture, isNegative=false, negativeType=""){
+  if(verb.special){
+    const base = obj.en.split(" ")[0];
+    const rest = obj.en.split(" ").slice(1).join(" ");
+
+    if(isNegative){
+      const aux = subject.third ? "does not" : "do not";
+      if(negativeType === "often") return `${subject.en} ${aux} often ${base} ${rest}`;
+      return `${subject.en} ${aux} ${base} ${rest} at all`;
+    }
+
+    if(isFuture) return `${subject.en} will ${base} ${rest}`;
+    return `${subject.en} ${conjugate(base, subject.third)} ${rest}`;
+  }
+
+  if(verb.listen){
+    if(isNegative){
+      const aux = subject.third ? "does not" : "do not";
+      if(negativeType === "often") return `${subject.en} ${aux} often listen to ${obj.en}`;
+      return `${subject.en} ${aux} listen to ${obj.en} at all`;
+    }
+
+    if(isFuture) return `${subject.en} will listen to ${obj.en}`;
+    return `${subject.en} ${conjugate("listen", subject.third)} to ${obj.en}`;
+  }
+
+  if(isNegative){
+    const aux = subject.third ? "does not" : "do not";
+    if(negativeType === "often") return `${subject.en} ${aux} often ${verb.base} ${obj.en}`;
+    return `${subject.en} ${aux} ${verb.base} ${obj.en} at all`;
+  }
+
+  if(isFuture) return `${subject.en} will ${verb.base} ${obj.en}`;
+  return `${subject.en} ${conjugate(verb.base, subject.third)} ${obj.en}`;
+}
+
+function buildMovementEnglish(subject, verb, place, isFuture, isNegative=false, negativeType=""){
+  const homePhrase = movementPlaceEnglish(verb.base, place);
+
+  if(isNegative){
+    const aux = subject.third ? "does not" : "do not";
+    const target = homePhrase ? `${verb.base} home` : `${verb.base} to ${place.en}`;
+    if(negativeType === "often") return `${subject.en} ${aux} often ${target}`;
+    return `${subject.en} ${aux} ${target} at all`;
+  }
+
+  if(isFuture){
+    if(homePhrase) return `${subject.en} will ${verb.base} home`;
+    return `${subject.en} will ${verb.base} to ${place.en}`;
+  }
+
+  const main = conjugate(verb.base, subject.third);
+  if(homePhrase) return `${subject.en} ${main} home`;
+  return `${subject.en} ${main} to ${place.en}`;
+}
+
+function buildSleepingEnglish(subject, verb, clockJP, isFuture){
+  const clockEN = `at ${normalizeNumbers(clockJP).replace("じ"," o'clock")}`;
+  if(isFuture) return `${subject.en} will ${verb.base} ${clockEN}`;
+  return `${subject.en} ${conjugate(verb.base, subject.third)} ${clockEN}`;
+}
+
+function chooseNormalActionTimeAndPlace(){
+  const r = Math.random();
+  return {
+    addPlace: r < 0.33 || r >= 0.66,
+    addTime:  r >= 0.33
+  };
+}
+
+function generateEasy(){
+  const subject = subjects[0];
+  const verb = random(actionVerbs);
+  const obj = random(verb.objects);
+
+  const jp = `${subject.jp} ${obj.jp}を ${verb.jp}`;
+  const en = buildActionEnglish(subject, verb, obj, false);
+
+  return { jp, en: capitalizeFirst(en), frequencyJP: null };
+}
+
+function generateNormal(){
+  const subject = random(subjects);
+
+  let typeRoll = Math.random();
+  let type;
+  if(typeRoll < 0.6) type = "action";
+  else if(typeRoll < 0.85) type = "movement";
+  else type = "sleeping";
+
+  if(type === "action"){
+    const verb = random(actionVerbs);
+    const obj = random(verb.objects);
+    const choice = chooseNormalActionTimeAndPlace();
+
+    let place = null;
+    let timeJP = "";
+    let timeEN = "";
+    let isFuture = false;
+
+    if(choice.addPlace) place = chooseActionPlace(obj);
+
+    if(choice.addTime){
+      const t = random(Object.keys(timeNoNi));
+      timeJP = t;
+      timeEN = timeNoNi[t];
+      if(t !== "まいにち") isFuture = true;
+    }
+
+    let jp = `${subject.jp} `;
+    if(timeJP) jp += `${timeJP} `;
+    if(place) jp += `${place.jp}で `;
+    jp += `${obj.jp}を ${verb.jp}`;
+
+    let en = buildActionEnglish(subject, verb, obj, isFuture);
+    if(place) en += ` at ${place.en}`;
+    if(timeEN) en += ` ${timeEN}`;
+
+    return { jp, en: capitalizeFirst(en), frequencyJP: null };
+  }
+
+  if(type === "movement"){
+    const verb = random(movementVerbs);
+    const place = random(places[verb.allowed]);
+
+    let jp = `${subject.jp} `;
+    let en = "";
+    let isFuture = false;
+
+    if(Math.random() < 0.6){
+      const r = Math.random();
+      if(r < 0.4){
+        const t = random(Object.keys(timeNoNi));
+        jp += `${t} `;
+        if(t !== "まいにち") isFuture = true;
+        en = buildMovementEnglish(subject, verb, place, isFuture);
+        en += ` ${timeNoNi[t]}`;
+      }else if(r < 0.8){
+        const t = random(timeClock);
+        jp += `${t}に `;
+        isFuture = true;
+        en = buildMovementEnglish(subject, verb, place, isFuture);
+        en += ` at ${normalizeNumbers(t).replace("じ"," o'clock")}`;
+      }else{
+        const t = random(Object.keys(timeDay));
+        jp += `${t}に `;
+        isFuture = true;
+        en = buildMovementEnglish(subject, verb, place, isFuture);
+        en += ` on ${timeDay[t]}`;
+      }
+    }else{
+      en = buildMovementEnglish(subject, verb, place, false);
+    }
+
+    jp += `${place.jp}に ${verb.jp}`;
+
+    return { jp, en: capitalizeFirst(en), frequencyJP: null };
+  }
+
+  const verb = random(sleepingVerbs);
+  const t = random(timeClock);
+
+  const jp = `${subject.jp} ${t}に ${verb.jp}`;
+  const en = capitalizeFirst(buildSleepingEnglish(subject, verb, t, false));
+
+  return { jp, en, frequencyJP: null };
+}
+
+function generateHardFrequency(){
+  const subject = random(subjects);
+  let pool = [];
+
+  for(const verb of actionVerbs){
+    for(const obj of verb.objects){
+      pool.push({type:"action", verb, obj});
+    }
+  }
+
+  for(const verb of movementVerbs){
+    if(verb.jp !== "かえります"){
+      pool.push({type:"movement", verb});
+    }
+  }
+
+  const chosen = random(pool);
+  const f = random(frequencies);
+
+  if(chosen.type === "action"){
+    const {verb, obj} = chosen;
+    const place = chooseActionPlace(obj);
+
+    const jp = `${subject.jp} ${f.jp} ${place.jp}で ${obj.jp}を ${f.negative ? negativeMap[verb.jp] : verb.jp}`;
+
+    let en = "";
+    if(f.negative){
+      en = buildActionEnglish(subject, verb, obj, false, true, f.jp === "あまり" ? "often" : "at all");
+    }else{
+      const baseSentence = buildActionEnglish(subject, verb, obj, false);
+      en = `${subject.en} ${f.en} ${baseSentence.replace(subject.en + " ", "")}`;
+    }
+
+    en += ` at ${place.en}`;
+
+    return { jp, en: capitalizeFirst(en), frequencyJP: f.jp };
+  }
+
+  const verb = chosen.verb;
+  const place = random(places[verb.allowed]);
+
+  const jp = `${subject.jp} ${f.jp} ${place.jp}に ${f.negative ? negativeMap[verb.jp] : verb.jp}`;
+
+  let en = "";
+  if(f.negative){
+    en = buildMovementEnglish(subject, verb, place, false, true, f.jp === "あまり" ? "often" : "at all");
+  }else{
+    const baseSentence = buildMovementEnglish(subject, verb, place, false);
+    en = `${subject.en} ${f.en} ${baseSentence.replace(subject.en + " ", "")}`;
+  }
+
+  return { jp, en: capitalizeFirst(en), frequencyJP: f.jp };
+}
+
+function generateHardNormal(){
+  const subject = random(subjects);
+  const verb = random(actionVerbs);
+  const obj = random(verb.objects);
+  const place = chooseActionPlace(obj);
+
+  let timeJP = "";
+  let timeEN = "";
+
+  const r = Math.random();
+  if(r < 0.4){
+    const t = random(Object.keys(timeNoNi));
+    timeJP = t;
+    timeEN = timeNoNi[t];
+  }else if(r < 0.8){
+    const t = random(timeClock);
+    timeJP = `${t}に`;
+    timeEN = `at ${normalizeNumbers(t).replace("じ"," o'clock")}`;
+  }else{
+    const t = random(Object.keys(timeDay));
+    timeJP = `${t}に`;
+    timeEN = `on ${timeDay[t]}`;
+  }
+
+  const isFuture = !timeEN.includes("every day");
+
+  const jp = `${subject.jp} ${timeJP} ${place.jp}で ${obj.jp}を ${verb.jp}`;
+  let en = buildActionEnglish(subject, verb, obj, isFuture);
+  en += ` at ${place.en} ${timeEN}`;
+
+  return { jp, en: capitalizeFirst(en), frequencyJP: null };
+}
+
+function gen(){
+  document.getElementById("japanese").innerText = "";
+  document.getElementById("result").innerText = "";
+  document.getElementById("answer").value = "";
+
+  alreadyChecked = false;
+
+  const difficulty = document.getElementById("difficulty").value;
+
+  let sentence;
+  if(difficulty === "easy"){
+    sentence = generateEasy();
+  }else if(difficulty === "normal"){
+    sentence = generateNormal();
+  }else{
+    sentence = Math.random() < 0.7 ? generateHardFrequency() : generateHardNormal();
+  }
+
+  hiddenJP = sentence.jp;
+  correctJP = sentence.jp;
+  currentMeta.frequencyJP = sentence.frequencyJP;
+
+  document.getElementById("english").innerText = sentence.en;
+  applyModeUI();
+}
+
+function showAnswer(){
+  document.getElementById("japanese").innerText = hiddenJP;
+}
+
+function handleModeChange(){
+  resetScore();
+  document.getElementById("japanese").innerText = "";
+  document.getElementById("result").innerText = "";
+  document.getElementById("answer").value = "";
+  applyModeUI();
+  gen();
+}
+
+function applyModeUI(){
+  const readMode = document.getElementById("mode").value === "read";
+
+  document.getElementById("answer").disabled = readMode;
+  document.getElementById("checkButton").disabled = readMode;
+  document.getElementById("scoreBox").style.display = readMode ? "none" : "block";
+}
+
+function updateMode(){
+  applyModeUI();
+}
+
+function removeOneFrequency(str, freq){
+  const index = str.indexOf(freq);
+  if(index === -1) return str;
+  return str.slice(0, index) + str.slice(index + freq.length);
+}
+
+function updateScoreDisplay(){
+  document.getElementById("score").innerText = score;
+  document.getElementById("attempts").innerText = attempts;
+  document.getElementById("streak").innerText = streak;
+
+  const accuracy = attempts === 0 ? 0 : Math.round((score / attempts) * 100);
+  document.getElementById("accuracy").innerText = accuracy + "%";
+}
+
+function resetScore(){
+  score = 0;
+  attempts = 0;
+  streak = 0;
+  alreadyChecked = false;
+  updateScoreDisplay();
+}
+
+function registerResult(isCorrect){
+  const typeMode = document.getElementById("mode").value === "type";
+  if(!typeMode) return;
+  if(alreadyChecked) return;
+
+  attempts++;
+
+  if(isCorrect){
+    score++;
+    streak++;
+  }else{
+    streak = 0;
+  }
+
+  alreadyChecked = true;
+  updateScoreDisplay();
+}
+
+function check(){
+  const typeMode = document.getElementById("mode").value === "type";
+  if(!typeMode) return;
+
+  let user = normalize(document.getElementById("answer").value);
+  let answer = normalize(correctJP);
+
+  const result = document.getElementById("result");
+
+  if(currentMeta.frequencyJP){
+    const freq = currentMeta.frequencyJP;
+
+    if(user.endsWith(freq)){
+      result.innerText = "Incorrect";
+      result.className = "incorrect";
+      registerResult(false);
+      return;
+    }
+
+    const answerWithoutFreq = removeOneFrequency(answer, freq);
+    const userWithoutFreq = removeOneFrequency(user, freq);
+
+    if(user.includes(freq) && userWithoutFreq === answerWithoutFreq){
+      result.innerText = "Correct!";
+      result.className = "correct";
+      registerResult(true);
+      return;
+    }
+
+    user = userWithoutFreq;
+    answer = answerWithoutFreq;
+  }
+
+  if(user === answer){
+    result.innerText = "Correct!";
+    result.className = "correct";
+    registerResult(true);
+    return;
+  }
+
+  let diff = 0;
+  for(let i = 0; i < Math.max(user.length, answer.length); i++){
+    if(user[i] !== answer[i]) diff++;
+  }
+
+  if(diff === 1){
+    result.innerText = "Almost correct!";
+    result.className = "almost";
+    registerResult(false);
+  }else{
+    result.innerText = "Incorrect";
+    result.className = "incorrect";
+    registerResult(false);
+  }
+}
+
+updateScoreDisplay();
+gen();
+</script>
+</body>
+</html>
